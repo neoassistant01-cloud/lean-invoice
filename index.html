@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LeanInvoice</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
+    body{background:#f8f9fa;padding:20px;max-width:800px;margin:0 auto}
+    h1{color:#2c3e50;margin-bottom:20px;font-size:1.8rem}
+    .card{background:#fff;border-radius:8px;padding:20px;margin-bottom:20px;box-shadow:0 2px 4px rgba(0,0,0,.08)}
+    label{display:block;margin-bottom:5px;font-weight:600;color:#555;font-size:.9rem}
+    input,select,textarea{width:100%;padding:10px;border:1px solid #ddd;border-radius:4px;margin-bottom:15px;font-size:1rem}
+    button{background:#3498db;color:#fff;border:none;padding:12px 20px;border-radius:4px;cursor:pointer;font-size:1rem;margin-right:10px}
+    button:hover{background:#2980b9}
+    button.secondary{background:#95a5a6}
+    button.secondary:hover{background:#7f8c8d}
+    button.green{background:#27ae60}
+    button.green:hover{background:#219a52}
+    .row{display:flex;gap:10px;align-items:center}
+    .row input{flex:1}
+    .item-row{display:flex;gap:10px;margin-bottom:10px}
+    .item-row input:nth-child(1){flex:2}
+    .item-row input:nth-child(2){flex:1}
+    .item-row button{width:auto;padding:10px 15px}
+    #invoice-preview{background:#fff;padding:30px;border:1px solid #ddd;display:none}
+    .preview-header{display:flex;justify-content:space-between;margin-bottom:30px}
+    .preview-total{text-align:right;font-size:1.3rem;font-weight:bold;margin-top:20px}
+    .client-list{margin-top:10px}
+    .client-item{padding:10px;background:#f0f0f0;margin:5px 0;border-radius:4px;cursor:pointer;display:flex;justify-content:space-between}
+    .client-item:hover{background:#e0e0e0}
+    .client-item span{color:#e74c3c;cursor:pointer}
+    .tab-buttons{display:flex;margin-bottom:20px}
+    .tab-buttons button{flex:1;background:#ecf0f1;color:#333;border:1px solid #bdc3c7}
+    .tab-buttons button.active{background:#3498db;color:#fff;border-color:#2980b9}
+    .hidden{display:none}
+    #paymentLink{background:#e8f5e9}
+  </style>
+</head>
+<body>
+  <h1>📄 LeanInvoice</h1>
+  <div class="tab-buttons">
+    <button class="active" onclick="showTab('invoice')">New Invoice</button>
+    <button onclick="showTab('clients')">Clients</button>
+    <button onclick="showTab('settings')">Settings</button>
+  </div>
+
+  <div id="tab-invoice">
+    <div class="card">
+      <label>Client</label>
+      <select id="clientSelect" onchange="loadClient()"><option value="">-- Select or create --</option></select>
+      <input type="text" id="clientName" placeholder="Client Name">
+      <input type="email" id="clientEmail" placeholder="Client Email">
+      
+      <label>Line Items</label>
+      <div id="lineItems"></div>
+      <button class="secondary" onclick="addItem()">+ Add Item</button>
+      
+      <label style="margin-top:15px">Due Date</label>
+      <input type="date" id="dueDate">
+      
+      <div class="row" style="margin-top:15px">
+        <button class="green" onclick="previewInvoice()">Preview</button>
+        <button onclick="downloadPDF()">Download PDF</button>
+        <button onclick="sendEmail()">Send Email</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tab-clients" class="hidden">
+    <div class="card">
+      <h3>Saved Clients</h3>
+      <div id="clientList"></div>
+    </div>
+  </div>
+
+  <div id="tab-settings" class="hidden">
+    <div class="card">
+      <label>Your Business Name</label>
+      <input type="text" id="businessName" placeholder="Your Company">
+      <label>Payment Link (Stripe/PayPal)</label>
+      <input type="url" id="paymentLink" placeholder="https://pay.stripe.com/...">
+      <button onclick="saveSettings()">Save Settings</button>
+    </div>
+  </div>
+
+  <div id="invoice-preview">
+    <div class="preview-header">
+      <div><h2 id="p-business"></h2></div>
+      <div style="text-align:right">
+        <div>INVOICE</div>
+        <div id="p-number">#001</div>
+        <div id="p-date"></div>
+      </div>
+    </div>
+    <div style="margin-bottom:30px">
+      <strong>Bill To:</strong><br>
+      <span id="p-client"></span><br>
+      <span id="p-clientEmail"></span>
+    </div>
+    <table style="width:100%;border-collapse:collapse">
+      <thead><tr style="background:#f0f0f0"><th style="padding:10px;text-align:left">Description</th><th style="padding:10px;text-align:right">Amount</th></tr></thead>
+      <tbody id="p-items"></tbody>
+    </table>
+    <div class="preview-total">Total: $<span id="p-total">0.00</span></div>
+    <div style="margin-top:30px;text-align:center">
+      <a id="p-payLink" href="#" style="background:#27ae60;color:#fff;padding:12px 30px;text-decoration:none;border-radius:4px;display:inline-block">Pay Now</a>
+    </div>
+  </div>
+
+  <script>
+    let items = [{desc:'',amt:''}];
+    let clients = JSON.parse(localStorage.getItem('li_clients')||'[]');
+    let settings = JSON.parse(localStorage.getItem('li_settings')||'{}');
+    
+    if(settings.businessName)document.getElementById('businessName').value=settings.businessName;
+    if(settings.paymentLink)document.getElementById('paymentLink').value=settings.paymentLink;
+    
+    function showTab(t){['invoice','clients','settings'].forEach(x=>document.getElementById('tab-'+x).classList.add('hidden'));document.getElementById('tab-'+t).classList.remove('hidden');document.querySelectorAll('.tab-buttons button').forEach((b,i)=>b.classList.toggle('active',['invoice','clients','settings'][i]===t));if(t==='clients')renderClients();}
+    function addItem(){items.push({desc:'',amt:''});renderItems();}
+    function renderItems(){document.getElementById('lineItems').innerHTML=items.map((it,i)=>'<div class="item-row"><input placeholder="Description" value="'+it.desc+'" onchange="items['+i+'].desc=this.value"><input type="number" placeholder="Amount" value="'+it.amt+'" onchange="items['+i+'].amt=this.value"><button class="secondary" onclick="removeItem('+i+')">×</button></div>').join('');}
+    function removeItem(i){items.splice(i,1);renderItems();}
+    function loadClient(){const s=document.getElementById('clientSelect'),c=clients[s.value];if(c){document.getElementById('clientName').value=c.name;document.getElementById('clientEmail').value=c.email;}}
+    function updateClientSelect(){const s=document.getElementById('clientSelect');s.innerHTML='<option value="">-- Select or create --</option>'+clients.map((c,i)=>'<option value="'+i+'">'+c.name+'</option>').join('');}
+    function renderClients(){document.getElementById('clientList').innerHTML=clients.length?clients.map((c,i)=>'<div class="client-item"><span onclick="loadClientByIndex('+i+')">'+c.name+' - '+c.email+'</span><span onclick="deleteClient('+i+')">Delete</span></div>').join(''):'<p>No clients saved yet</p>';}
+    function loadClientByIndex(i){showTab('invoice');document.getElementById('clientSelect').value=i;loadClient();}
+    function deleteClient(i){clients.splice(i,1);localStorage.setItem('li_clients',JSON.stringify(clients));renderClients();}
+    function saveSettings(){settings={businessName:document.getElementById('businessName').value,paymentLink:document.getElementById('paymentLink').value};localStorage.setItem('li_settings',JSON.stringify(settings));alert('Settings saved!');}
+    function getTotal(){return items.reduce((s,it)=>s+(parseFloat(it.amt)||0),0);}
+    function previewInvoice(){const d=new Date();document.getElementById('p-business').textContent=settings.businessName||'Your Business';document.getElementById('p-number').textContent='#'+Math.floor(Math.random()*9000+1000);document.getElementById('p-date').textContent=d.toLocaleDateString();document.getElementById('p-client').textContent=document.getElementById('clientName').value||'Client';document.getElementById('p-clientEmail').textContent=document.getElementById('clientEmail').value||'';document.getElementById('p-items').innerHTML=items.map(it=>'<tr><td style="padding:10px;border-bottom:1px solid #eee">'+it.desc+'</td><td style="padding:10px;border-bottom:1px solid #eee;text-align:right">$'+((parseFloat(it.amt)||0).toFixed(2))+'</td></tr>').join('');document.getElementById('p-total').textContent=getTotal().toFixed(2);document.getElementById('p-payLink').href=settings.paymentLink||'#';document.getElementById('invoice-preview').style.display='block';document.getElementById('invoice-preview').scrollIntoView({behavior:'smooth'});}
+    function downloadPDF(){if(!document.getElementById('clientName').value){alert('Please enter a client name');return;}previewInvoice();const e=document.getElementById('invoice-preview');const o={margin:10,filename:'invoice.pdf',image:{type:'jpeg',quality:.98},html2canvas:{scale:2},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'}};html2pdf().set(o).from(e).save();}
+    function sendEmail(){if(!document.getElementById('clientName').value){alert('Please enter client details');return;}const c=document.getElementById('clientName').value,e=document.getElementById('clientEmail').value;if(!clients.find(x=>x.name===c&&x.email===e)){clients.push({name:c,email:e});localStorage.setItem('li_clients',JSON.stringify(clients));updateClientSelect();}alert('📧 Email sent! (MVP mock - integrate SendGrid/Mailgun for real sending)');}
+    function init(){renderItems();updateClientSelect();document.getElementById('dueDate').value=new Date(Date.now()+30*24*60*60*1000).toISOString().split('T')[0];}
+    init();
+  </script>
+</body>
+</html>
